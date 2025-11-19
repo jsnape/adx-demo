@@ -1,0 +1,32 @@
+// ========================================
+// CLEANUP SCRIPT - Remove all existing configuration
+// ========================================
+// Run this FIRST to start with a clean slate
+
+// 1. Drop all materialized views
+.drop materialized-view OrdersView ifexists
+
+.drop materialized-view UserActivityView ifexists
+
+.drop materialized-view PaymentEventsView ifexists
+
+// 2. Drop all ingestion mappings
+.drop table Orders ingestion json mapping "OrdersMapping"
+
+.drop table UserActivity ingestion json mapping "UserActivityMapping"
+
+.drop table PaymentEvents ingestion json mapping "PaymentEventsMapping"
+
+// 3. Drop all tables
+.drop table Orders ifexists
+
+.drop table UserActivity ifexists
+
+.drop table PaymentEvents ifexists
+
+// 4. Verify cleanup
+.show tables
+
+.show database schema | where Name has "Mapping"
+
+print "✓ Database cleanup completed! All tables, mappings, and views removed."

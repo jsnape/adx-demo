@@ -1,0 +1,65 @@
+// ========================================
+// STEP 2 - Create Ingestion Mappings
+// ========================================
+// Run this AFTER creating tables
+
+// Orders ingestion mapping
+.create table Orders ingestion json mapping "OrdersMapping"
+'['
+'    {"column":"OrderId","path":"$.orderId","datatype":"string"},'
+'    {"column":"CustomerId","path":"$.customerId","datatype":"string"},'
+'    {"column":"CustomerSegment","path":"$.customerSegment","datatype":"string"},'
+'    {"column":"EventType","path":"$.eventType","datatype":"string"},'
+'    {"column":"Timestamp","path":"$.timestamp","datatype":"datetime"},'
+'    {"column":"TotalAmount","path":"$.totalAmount","datatype":"real"},'
+'    {"column":"Currency","path":"$.currency","datatype":"string"},'
+'    {"column":"PaymentMethod","path":"$.paymentMethod","datatype":"string"},'
+'    {"column":"ShippingCountry","path":"$.shippingAddress.country","datatype":"string"},'
+'    {"column":"ShippingState","path":"$.shippingAddress.state","datatype":"string"},'
+'    {"column":"ShippingCity","path":"$.shippingAddress.city","datatype":"string"},'
+'    {"column":"Source","path":"$.source","datatype":"string"},'
+'    {"column":"Items","path":"$.items","datatype":"dynamic"},'
+'    {"column":"Status","path":"$.status","datatype":"string"}'
+']'
+
+// UserActivity ingestion mapping
+.create table UserActivity ingestion json mapping "UserActivityMapping"
+'['
+'    {"column":"EventType","path":"$.eventType","datatype":"string"},'
+'    {"column":"Timestamp","path":"$.timestamp","datatype":"datetime"},'
+'    {"column":"SessionId","path":"$.sessionId","datatype":"string"},'
+'    {"column":"CustomerId","path":"$.customerId","datatype":"string"},'
+'    {"column":"ProductId","path":"$.productId","datatype":"string"},'
+'    {"column":"Category","path":"$.category","datatype":"string"},'
+'    {"column":"Price","path":"$.price","datatype":"real"},'
+'    {"column":"ViewDurationSeconds","path":"$.viewDurationSeconds","datatype":"int"},'
+'    {"column":"Source","path":"$.source","datatype":"string"},'
+'    {"column":"Referrer","path":"$.referrer","datatype":"string"},'
+'    {"column":"SearchQuery","path":"$.searchQuery","datatype":"string"},'
+'    {"column":"CartValue","path":"$.cartValue","datatype":"real"}'
+']'
+
+// PaymentEvents ingestion mapping
+.create table PaymentEvents ingestion json mapping "PaymentEventsMapping"
+'['
+'    {"column":"EventType","path":"$.eventType","datatype":"string"},'
+'    {"column":"Timestamp","path":"$.timestamp","datatype":"datetime"},'
+'    {"column":"OrderId","path":"$.orderId","datatype":"string"},'
+'    {"column":"CustomerId","path":"$.customerId","datatype":"string"},'
+'    {"column":"PaymentMethod","path":"$.paymentMethod","datatype":"string"},'
+'    {"column":"Amount","path":"$.amount","datatype":"real"},'
+'    {"column":"Currency","path":"$.currency","datatype":"string"},'
+'    {"column":"Status","path":"$.status","datatype":"string"},'
+'    {"column":"ProcessingTimeMs","path":"$.processingTimeMs","datatype":"int"},'
+'    {"column":"FailureReason","path":"$.failureReason","datatype":"string"},'
+'    {"column":"TransactionId","path":"$.transactionId","datatype":"string"}'
+']'
+
+// Verify mappings created
+.show table Orders ingestion mappings
+
+.show table UserActivity ingestion mappings
+
+.show table PaymentEvents ingestion mappings
+
+print "✓ All ingestion mappings created successfully!"

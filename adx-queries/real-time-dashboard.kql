@@ -1,0 +1,164 @@
+// Real-time Sales Dashboard Queries
+// Run these queries in the ADX Web Interface to create live dashboards
+
+// ========================================
+// 1. REAL-TIME METRICS (Last 5 minutes)
+// ========================================
+
+// Current sales performance
+Orders
+| where ingestion_time() > ago(5m)
+| summarize 
+    TotalOrders = count(),
+    TotalRevenue = sum(TotalAmount),
+    AvgOrderValue = round(avg(TotalAmount), 2),
+    UniqueCustomers = dcount(CustomerId)
+| extend 
+    Timestamp = now(),
+    RevenueFormatted = strcat("$", format_number(TotalRevenue, "N2"))
+
+// Orders per minute trend (last hour)
+Orders
+| where ingestion_time() > ago(1h)
+| summarize OrderCount = count() by bin(ingestion_time(), 1m)
+| order by ingestion_time() asc
+| render timechart 
+    with (
+        title="Orders per Minute",
+        xtitle="Time",
+        ytitle="Order Count"
+    )
+
+// Revenue trend (last 2 hours)  
+Orders
+| where ingestion_time() > ago(2h)
+| summarize Revenue = sum(TotalAmount) by bin(ingestion_time(), 5m)
+| order by ingestion_time() asc
+| extend RevenueFormatted = round(Revenue, 2)
+| render timechart 
+    with (
+        title="Revenue Trend (5-minute intervals)",
+        xtitle="Time", 
+        ytitle="Revenue ($)"
+    )
+
+// ========================================
+// 2. GEOGRAPHIC ANALYSIS
+// ========================================
+
+// Sales by country (last hour)
+Orders
+| where ingestion_time() > ago(1h)
+| summarize 
+    Orders = count(),
+    Revenue = sum(TotalAmount),
+    AvgOrderValue = round(avg(TotalAmount), 2),
+    UniqueCustomers = dcount(CustomerId)
+    by Country = ShippingCountry
+| order by Revenue desc
+| extend RevenueFormatted = strcat("$", format_number(Revenue, "N2"))
+
+// US state analysis
+Orders  
+| where ingestion_time() > ago(1h) and ShippingCountry == "US"
+| summarize 
+    Orders = count(),
+    Revenue = sum(TotalAmount)
+    by State = ShippingState
+| order by Revenue desc
+| take 10
+
+// ========================================
+// 3. CUSTOMER SEGMENT ANALYSIS  
+// ========================================
+
+// Performance by customer segment
+Orders
+| where ingestion_time() > ago(1h)
+| summarize 
+    Orders = count(),
+    Revenue = sum(TotalAmount),
+    AvgOrderValue = round(avg(TotalAmount), 2)
+    by CustomerSegment
+| order by Revenue desc
+
+// Customer segment distribution
+Orders
+| where ingestion_time() > ago(1h)
+| summarize Count = count() by CustomerSegment
+| render piechart 
+    with (title="Customer Segment Distribution")
+
+// ========================================
+// 4. PAYMENT METHOD ANALYSIS
+// ========================================
+
+// Payment method performance
+Orders
+| where ingestion_time() > ago(1h)
+| summarize 
+    Orders = count(),
+    Revenue = sum(TotalAmount),
+    AvgOrderValue = round(avg(TotalAmount), 2)
+    by PaymentMethod
+| order by Orders desc
+
+// Payment success rate
+PaymentEvents
+| where ingestion_time() > ago(1h)
+| summarize 
+    TotalPayments = count(),
+    SuccessfulPayments = countif(Status == "success"),
+    FailedPayments = countif(Status in ("failed", "declined"))
+| extend 
+    SuccessRate = round(SuccessfulPayments * 100.0 / TotalPayments, 2),
+    FailureRate = round(FailedPayments * 100.0 / TotalPayments, 2)
+
+// ========================================
+// 5. OPERATIONAL METRICS
+// ========================================
+
+// Order status distribution  
+Orders
+| where ingestion_time() > ago(1h)
+| summarize Count = count() by Status
+| render piechart 
+    with (title="Order Status Distribution")
+
+// Processing time analysis
+PaymentEvents
+| where ingestion_time() > ago(1h) and Status == "success"
+| summarize 
+    AvgProcessingTime = round(avg(ProcessingTimeMs), 0),
+    MedianProcessingTime = round(percentile(ProcessingTimeMs, 50), 0),
+    P95ProcessingTime = round(percentile(ProcessingTimeMs, 95), 0),
+    MaxProcessingTime = max(ProcessingTimeMs)
+
+// Top failure reasons
+PaymentEvents  
+| where ingestion_time() > ago(1h) and Status in ("failed", "declined")
+| summarize Count = count() by FailureReason
+| order by Count desc
+
+// ========================================
+// 6. LIVE MONITORING QUERIES
+// ========================================
+
+// Events ingestion rate
+union Orders, UserActivity, PaymentEvents
+| where ingestion_time() > ago(10m)
+| summarize EventCount = count() by bin(ingestion_time(), 30s), TableName = gettype(*)
+| render timechart 
+    with (
+        title="Event Ingestion Rate by Table",
+        xtitle="Time",
+        ytitle="Events per 30 seconds"
+    )
+
+// Latest events (for debugging)
+Orders | top 5 by ingestion_time() desc
+
+UserActivity | top 5 by ingestion_time() desc  
+
+PaymentEvents | top 5 by ingestion_time() desc
+

@@ -1,0 +1,202 @@
+// Customer Analytics and Journey Analysis
+// Advanced queries to understand customer behavior and conversion patterns
+
+// ========================================
+// 1. CUSTOMER JOURNEY & CONVERSION FUNNEL
+// ========================================
+
+// Conversion funnel analysis (last 2 hours)
+let timeWindow = 2h;
+let productViews = UserActivity 
+    | where ingestion_time() > ago(timeWindow) and EventType == "product_viewed"
+    | summarize UniqueViewers = dcount(CustomerId);
+let cartUpdates = UserActivity 
+    | where ingestion_time() > ago(timeWindow) and EventType == "cart_updated"  
+    | summarize UniqueCartUsers = dcount(CustomerId);
+let checkoutStarts = UserActivity 
+    | where ingestion_time() > ago(timeWindow) and EventType == "checkout_started"
+    | summarize UniqueCheckoutUsers = dcount(CustomerId);
+let orders = Orders 
+    | where ingestion_time() > ago(timeWindow)
+    | summarize UniqueBuyers = dcount(CustomerId);
+//
+union 
+(productViews | extend Stage = "Product Views", Users = UniqueViewers),
+(cartUpdates | extend Stage = "Cart Updates", Users = UniqueCartUsers), 
+(checkoutStarts | extend Stage = "Checkout Started", Users = UniqueCheckoutUsers),
+(orders | extend Stage = "Orders Completed", Users = UniqueBuyers)
+| project Stage, Users
+| extend ConversionRate = round(Users * 100.0 / toscalar(productViews), 2)
+
+// Customer journey timeline for specific customer
+let customerId = "CUST-1234"; // Replace with actual customer ID
+union 
+(UserActivity | where CustomerId == customerId | project Timestamp, Action = EventType, Details = strcat("Product: ", ProductId), Table = "UserActivity"),
+(Orders | where CustomerId == customerId | project Timestamp, Action = "order_placed", Details = strcat("Order: ", OrderId, " ($", TotalAmount, ")"), Table = "Orders"),
+(PaymentEvents | where CustomerId == customerId | project Timestamp, Action = "payment_processed", Details = strcat("Payment: ", Status, " ($", Amount, ")"), Table = "PaymentEvents")
+| order by Timestamp desc
+| take 20
+
+// ========================================
+// 2. CUSTOMER SEGMENTATION & BEHAVIOR
+// ========================================
+
+// Customer lifetime value by segment (last 7 days)
+Orders
+| where ingestion_time() > ago(7d)
+| summarize 
+    TotalSpent = sum(TotalAmount),
+    OrderCount = count(),
+    AvgOrderValue = round(avg(TotalAmount), 2),
+    LastOrderDate = max(Timestamp)
+    by CustomerId, CustomerSegment
+| summarize 
+    CustomerCount = count(),
+    AvgLifetimeValue = round(avg(TotalSpent), 2),
+    AvgOrdersPerCustomer = round(avg(OrderCount), 1),
+    AvgOrderValue = round(avg(AvgOrderValue), 2)
+    by CustomerSegment
+| order by AvgLifetimeValue desc
+
+// High-value customers (top spenders last 24h)
+Orders
+| where ingestion_time() > ago(1d)
+| summarize 
+    TotalSpent = sum(TotalAmount),
+    OrderCount = count(),
+    AvgOrderValue = round(avg(TotalAmount), 2)
+    by CustomerId, CustomerSegment
+| order by TotalSpent desc
+| take 10
+
+// Customer purchase frequency analysis
+Orders
+| where ingestion_time() > ago(7d)
+| summarize 
+    OrderCount = count(),
+    DaysSinceFirstOrder = datetime_diff('day', max(Timestamp), min(Timestamp)) + 1
+    by CustomerId
+| summarize 
+    CustomerCount = count(),
+    AvgOrdersPerCustomer = round(avg(OrderCount), 1)
+    by OrderFrequency = case(
+        OrderCount == 1, "One-time buyers",
+        OrderCount <= 3, "Occasional buyers", 
+        OrderCount <= 7, "Regular buyers",
+        "Frequent buyers"
+    )
+
+// ========================================
+// 3. PRODUCT INTERACTION ANALYSIS
+// ========================================
+
+// Product view to purchase conversion
+let productViews = UserActivity 
+    | where ingestion_time() > ago(2h) and EventType == "product_viewed"
+    | summarize Views = count() by ProductId;
+let productPurchases = Orders
+    | where ingestion_time() > ago(2h)
+    | mv-expand Items
+    | summarize Purchases = count() by ProductId = tostring(Items.productId);
+//
+productViews
+| join kind=leftouter productPurchases on ProductId
+| extend Purchases = coalesce(Purchases, 0)
+| extend ConversionRate = round(Purchases * 100.0 / Views, 2)
+| order by Views desc
+| take 10
+
+// Average view duration by product category
+UserActivity
+| where ingestion_time() > ago(2h) and EventType == "product_viewed" and ViewDurationSeconds > 0
+| summarize 
+    AvgViewDuration = round(avg(ViewDurationSeconds), 1),
+    ViewCount = count(),
+    UniqueViewers = dcount(CustomerId)
+    by Category
+| order by AvgViewDuration desc
+
+// ========================================
+// 4. SESSION ANALYSIS
+// ========================================
+
+// Session duration and activity analysis
+UserActivity
+| where ingestion_time() > ago(2h)
+| summarize 
+    SessionStart = min(Timestamp),
+    SessionEnd = max(Timestamp),
+    ActivityCount = count(),
+    UniqueProducts = dcount(ProductId),
+    TotalViewTime = sum(ViewDurationSeconds)
+    by SessionId, CustomerId
+| extend SessionDurationMinutes = datetime_diff('minute', SessionEnd, SessionStart)
+| summarize 
+    AvgSessionDuration = round(avg(SessionDurationMinutes), 1),
+    AvgActivitiesPerSession = round(avg(ActivityCount), 1),
+    AvgProductsViewed = round(avg(UniqueProducts), 1),
+    AvgViewTime = round(avg(TotalViewTime), 1)
+
+// Bounce rate analysis (single-activity sessions)
+UserActivity
+| where ingestion_time() > ago(2h)
+| summarize ActivityCount = count() by SessionId
+| summarize 
+    TotalSessions = count(),
+    SingleActivitySessions = countif(ActivityCount == 1)
+| extend BounceRate = round(SingleActivitySessions * 100.0 / TotalSessions, 2)
+
+// ========================================
+// 5. COHORT ANALYSIS
+// ========================================
+
+// New vs returning customers (daily)
+let newCustomers = Orders
+    | where ingestion_time() > ago(7d)
+    | summarize FirstOrder = min(Timestamp) by CustomerId
+    | where FirstOrder >= ago(1d)
+    | summarize NewCustomers = count() by Day = bin(FirstOrder, 1d);
+let returningCustomers = Orders
+    | where ingestion_time() > ago(1d)
+    | join kind=inner (
+        Orders | where ingestion_time() < ago(1d) | distinct CustomerId
+    ) on CustomerId
+    | summarize ReturningCustomers = dcount(CustomerId) by Day = bin(Timestamp, 1d);
+//
+newCustomers 
+| join kind=fullouter returningCustomers on Day
+| extend 
+    NewCustomers = coalesce(NewCustomers, 0),
+    ReturningCustomers = coalesce(ReturningCustomers, 0)
+| extend TotalCustomers = NewCustomers + ReturningCustomers
+| project Day, NewCustomers, ReturningCustomers, TotalCustomers
+| order by Day desc
+
+// ========================================
+// 6. CART ABANDONMENT ANALYSIS
+// ========================================
+
+// Cart abandonment rate
+let cartUpdates = UserActivity 
+    | where ingestion_time() > ago(2h) and EventType == "cart_updated"
+    | distinct SessionId, CustomerId;
+let checkoutStarts = UserActivity 
+    | where ingestion_time() > ago(2h) and EventType == "checkout_started"  
+    | distinct SessionId, CustomerId;
+//
+cartUpdates
+| join kind=leftanti checkoutStarts on SessionId
+| summarize AbandonedCarts = count()
+| extend TotalCarts = toscalar(cartUpdates | count)
+| extend AbandonmentRate = round(AbandonedCarts * 100.0 / TotalCarts, 2)
+
+// Average cart value analysis
+UserActivity
+| where ingestion_time() > ago(2h) and EventType == "cart_updated" and CartValue > 0
+| summarize 
+    AvgCartValue = round(avg(CartValue), 2),
+    MedianCartValue = round(percentile(CartValue, 50), 2),
+    MaxCartValue = max(CartValue),
+    CartCount = count()
+    by CustomerSegment
+| order by AvgCartValue desc

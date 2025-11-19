@@ -1,0 +1,248 @@
+// Product Performance and Business Insights
+// Queries for understanding product trends, inventory needs, and business metrics
+
+// ========================================
+// 1. PRODUCT PERFORMANCE ANALYSIS
+// ========================================
+
+// Top selling products (last 24 hours)
+Orders
+| where ingestion_time() > ago(1d)
+| mv-expand Items  
+| summarize 
+    UnitsSold = sum(toint(Items.quantity)),
+    Revenue = sum(toreal(Items.price) * toint(Items.quantity)),
+    OrderCount = count(),
+    AvgPrice = round(avg(toreal(Items.price)), 2)
+    by ProductId = tostring(Items.productId), Category = tostring(Items.category)
+| order by Revenue desc
+| take 15
+
+// Product performance by category
+Orders  
+| where ingestion_time() > ago(1d)
+| mv-expand Items
+| summarize 
+    Products = dcount(tostring(Items.productId)),
+    UnitsSold = sum(toint(Items.quantity)),
+    Revenue = sum(toreal(Items.price) * toint(Items.quantity)),
+    AvgPrice = round(avg(toreal(Items.price)), 2)
+    by Category = tostring(Items.category)
+| order by Revenue desc
+
+// Product revenue trend (hourly, last 24h)
+Orders
+| where ingestion_time() > ago(1d)
+| mv-expand Items
+| extend Hour = bin(Timestamp, 1h)
+| summarize Revenue = sum(toreal(Items.price) * toint(Items.quantity)) by Hour, Category = tostring(Items.category)
+| render timechart 
+    with (
+        title="Revenue by Category (Hourly)",
+        xtitle="Time",
+        ytitle="Revenue ($)"
+    )
+
+// ========================================
+// 2. INVENTORY & DEMAND INSIGHTS
+// ========================================
+
+// Products with high view-to-purchase ratio (potential inventory issues)
+let productViews = UserActivity 
+    | where ingestion_time() > ago(6h) and EventType == "product_viewed"
+    | summarize Views = count() by ProductId;
+let productSales = Orders
+    | where ingestion_time() > ago(6h)
+    | mv-expand Items  
+    | summarize Sales = sum(toint(Items.quantity)) by ProductId = tostring(Items.productId);
+//
+productViews
+| join kind=leftouter productSales on ProductId
+| extend Sales = coalesce(Sales, 0)
+| where Views > 5  // Filter for products with meaningful view count
+| extend ViewToSaleRatio = round(todouble(Views) / (Sales + 1), 2)
+| order by ViewToSaleRatio desc
+| take 10
+
+// Fast-moving products (high sales velocity)
+Orders
+| where ingestion_time() > ago(6h)
+| mv-expand Items
+| extend ProductId = tostring(Items.productId)
+| summarize 
+    UnitsSold = sum(toint(Items.quantity)),
+    HoursSinceFirstSale = datetime_diff('hour', max(Timestamp), min(Timestamp)) + 1
+    by ProductId
+| extend SalesVelocity = round(todouble(UnitsSold) / HoursSinceFirstSale, 2)
+| where UnitsSold >= 5  // Filter for meaningful sales volume
+| order by SalesVelocity desc
+| take 10
+
+// ========================================
+// 3. PRICING ANALYSIS
+// ========================================
+
+// Price elasticity indicators
+UserActivity
+| where ingestion_time() > ago(6h) and EventType == "product_viewed" and Price > 0
+| join kind=inner (
+    Orders 
+    | where ingestion_time() > ago(6h)
+    | mv-expand Items
+    | project ProductId = tostring(Items.productId), PurchasePrice = toreal(Items.price), Timestamp
+) on ProductId
+| summarize 
+    AvgViewPrice = round(avg(Price), 2),
+    AvgPurchasePrice = round(avg(PurchasePrice), 2),
+    Views = count(),
+    Purchases = dcount(Timestamp)
+    by ProductId
+| extend 
+    PriceDifference = round(AvgPurchasePrice - AvgViewPrice, 2),
+    ConversionRate = round(Purchases * 100.0 / Views, 2)
+| order by ConversionRate desc
+| take 10
+
+// Revenue per product price range
+Orders
+| where ingestion_time() > ago(1d) 
+| mv-expand Items
+| extend Price = toreal(Items.price)
+| extend PriceRange = case(
+    Price < 25, "Under $25",
+    Price < 50, "$25-$49",
+    Price < 100, "$50-$99", 
+    Price < 200, "$100-$199",
+    "Over $200"
+)
+| summarize 
+    Products = dcount(tostring(Items.productId)),
+    Revenue = sum(Price * toint(Items.quantity)),
+    UnitsSold = sum(toint(Items.quantity))
+    by PriceRange
+| order by Revenue desc
+
+// ========================================
+// 4. SEARCH & DISCOVERY ANALYSIS
+// ========================================
+
+// Popular search terms
+UserActivity
+| where ingestion_time() > ago(6h) and EventType == "search_performed" and isnotempty(SearchQuery)
+| summarize 
+    SearchCount = count(),
+    UniqueSearchers = dcount(CustomerId)
+    by SearchQuery
+| order by SearchCount desc
+| take 15
+
+// Search-to-purchase conversion
+let searches = UserActivity 
+    | where ingestion_time() > ago(6h) and EventType == "search_performed" and isnotempty(SearchQuery)
+    | project CustomerId, SearchQuery, SearchTime = Timestamp;
+let purchases = Orders
+    | where ingestion_time() > ago(6h)
+    | project CustomerId, PurchaseTime = Timestamp, Items;
+//
+searches
+| join kind=inner purchases on CustomerId
+| where PurchaseTime > SearchTime and PurchaseTime <= SearchTime + 1h  // Purchase within 1 hour of search
+| summarize 
+    Searches = dcount(SearchTime),
+    Conversions = dcount(PurchaseTime)
+    by SearchQuery
+| where Searches >= 3  // Filter for meaningful search volume
+| extend ConversionRate = round(Conversions * 100.0 / Searches, 2)
+| order by ConversionRate desc
+| take 10
+
+// ========================================
+// 5. CROSS-SELL & UPSELL OPPORTUNITIES
+// ========================================
+
+// Products frequently bought together
+Orders
+| where ingestion_time() > ago(1d)
+| where array_length(Items) > 1  // Multi-item orders only
+| mv-expand Items1 = Items
+| mv-expand Items2 = Items  
+| where tostring(Items1.productId) != tostring(Items2.productId)  // Different products
+| summarize 
+    CoOccurrences = count()
+    by Product1 = tostring(Items1.productId), Product2 = tostring(Items2.productId)
+| where CoOccurrences >= 3
+| order by CoOccurrences desc
+| take 20
+
+// Average basket analysis
+Orders
+| where ingestion_time() > ago(1d)
+| extend ItemCount = array_length(Items)
+| summarize 
+    AvgItemsPerOrder = round(avg(ItemCount), 1),
+    AvgOrderValue = round(avg(TotalAmount), 2),
+    SingleItemOrders = countif(ItemCount == 1),
+    MultiItemOrders = countif(ItemCount > 1),
+    TotalOrders = count()
+| extend 
+    SingleItemRate = round(SingleItemOrders * 100.0 / TotalOrders, 1),
+    MultiItemRate = round(MultiItemOrders * 100.0 / TotalOrders, 1)
+
+// ========================================
+// 6. SEASONAL & TEMPORAL PATTERNS
+// ========================================
+
+// Sales patterns by hour of day (last 7 days)
+Orders
+| where ingestion_time() > ago(7d)
+| extend HourOfDay = hourofday(Timestamp)
+| summarize 
+    OrderCount = count(),
+    Revenue = sum(TotalAmount)
+    by HourOfDay
+| order by HourOfDay asc
+| render columnchart 
+    with (
+        title="Sales by Hour of Day",
+        xtitle="Hour of Day",
+        ytitle="Order Count"
+    )
+
+// Day-of-week performance
+Orders  
+| where ingestion_time() > ago(7d)
+| extend DayOfWeek = dayofweek(Timestamp)
+| extend DayName = case(
+    DayOfWeek == 0d, "Sunday",
+    DayOfWeek == 1d, "Monday", 
+    DayOfWeek == 2d, "Tuesday",
+    DayOfWeek == 3d, "Wednesday",
+    DayOfWeek == 4d, "Thursday", 
+    DayOfWeek == 5d, "Friday",
+    "Saturday"
+)
+| summarize 
+    Orders = count(),
+    Revenue = sum(TotalAmount),
+    AvgOrderValue = round(avg(TotalAmount), 2)
+    by DayName, DayOfWeek
+| order by DayOfWeek asc
+
+// ========================================
+// 7. BUSINESS KPI SUMMARY
+// ========================================
+
+// Executive dashboard summary (last 24 hours)
+let timeframe = 1d;
+let orders = Orders | where ingestion_time() > ago(timeframe);
+let userActivity = UserActivity | where ingestion_time() > ago(timeframe);
+let payments = PaymentEvents | where ingestion_time() > ago(timeframe);
+//
+union
+(orders | summarize Value = count() | extend Metric = "Total Orders"),
+(orders | summarize Value = round(sum(TotalAmount), 0) | extend Metric = "Total Revenue"),
+(orders | summarize Value = round(avg(TotalAmount), 2) | extend Metric = "Avg Order Value"),
+(orders | summarize Value = dcount(CustomerId) | extend Metric = "Unique Customers"),
+(userActivity | summarize Value = count() | extend Metric = "Total User Activities"),
+(payments | summarize Value = round(countif(Status == "success") * 100.0 / count(), 1) | extend Metric = "Payment Success Rate %")
+| project Metric, Value_long, Value_real

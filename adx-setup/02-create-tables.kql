@@ -1,0 +1,83 @@
+// ========================================
+// STEP 1 - Create Database Tables
+// ========================================
+// Run this AFTER cleanup to create fresh tables
+
+// Enable streaming ingestion at database level
+.alter database EcommerceAnalytics policy streamingingestion enable
+
+// Create Orders table
+.create table Orders (
+    OrderId: string,
+    CustomerId: string,
+    CustomerSegment: string,
+    EventType: string,
+    Timestamp: datetime,
+    TotalAmount: real,
+    Currency: string,
+    PaymentMethod: string,
+    ShippingCountry: string,
+    ShippingState: string,
+    ShippingCity: string,
+    Source: string,
+    Items: dynamic,
+    Status: string
+)
+
+// Create UserActivity table
+.create table UserActivity (
+    EventType: string,
+    Timestamp: datetime,
+    SessionId: string,
+    CustomerId: string,
+    ProductId: string,
+    Category: string,
+    Price: real,
+    ViewDurationSeconds: int,
+    Source: string,
+    Referrer: string,
+    SearchQuery: string,
+    CartValue: real
+)
+
+// Create PaymentEvents table
+.create table PaymentEvents (
+    EventType: string,
+    Timestamp: datetime,
+    OrderId: string,
+    CustomerId: string,
+    PaymentMethod: string,
+    Amount: real,
+    Currency: string,
+    Status: string,
+    ProcessingTimeMs: int,
+    FailureReason: string,
+    TransactionId: string
+)
+
+// Set retention policies (keep data for 30 days)
+.alter table Orders policy retention ```{"SoftDeletePeriod": "90.00:00:00", "Recoverability": "Disabled"}```
+
+.alter table UserActivity policy retention ```{"SoftDeletePeriod": "90.00:00:00", "Recoverability": "Disabled"}```
+
+.alter table PaymentEvents policy retention ```{"SoftDeletePeriod": "90.00:00:00", "Recoverability": "Disabled"}```
+
+// Enable streaming ingestion for all tables
+.alter table Orders policy streamingingestion enable
+
+.alter table UserActivity policy streamingingestion enable
+
+.alter table PaymentEvents policy streamingingestion enable
+
+.create-or-alter materialized-view  HourlyOrderStats on table Orders { Orders
+    | summarize
+        OrderCount = count(),
+        TotalRevenue = sum(TotalAmount),
+        AvgOrderValue = avg(TotalAmount),
+        UniqueCustomers = dcount(CustomerId)
+        by bin(Timestamp, 1h), ShippingCountry }
+
+// Verify tables created
+.show tables
+
+print "✓ All tables created successfully!"

@@ -1,0 +1,148 @@
+{
+    "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+    "contentVersion": "1.0.0.0",
+    "parameters": {
+        "projectName": {
+            "type": "string",
+            "defaultValue": "adxdemo",
+            "metadata": {
+                "description": "Prefix for all resource names"
+            }
+        },
+        "location": {
+            "type": "string",
+            "defaultValue": "[resourceGroup().location]",
+            "metadata": {
+                "description": "Location for all resources"
+            }
+        }
+    },
+    "variables": {
+        "eventHubNamespaceName": "[concat(parameters('projectName'), '-ehns-', uniqueString(resourceGroup().id))]",
+        "eventHubName": "ecommerce-events",
+        "kustoClusterName": "[concat('adx', uniqueString(resourceGroup().id))]",
+        "kustoDatabaseName": "EcommerceAnalytics"
+    },
+    "resources": [
+        {
+            "type": "Microsoft.EventHub/namespaces",
+            "apiVersion": "2021-11-01",
+            "name": "[variables('eventHubNamespaceName')]",
+            "location": "[parameters('location')]",
+            "sku": {
+                "name": "Standard",
+                "tier": "Standard",
+                "capacity": 1
+            },
+            "properties": {
+                "minimumTlsVersion": "1.2",
+                "publicNetworkAccess": "Enabled",
+                "disableLocalAuth": false,
+                "zoneRedundant": false,
+                "isAutoInflateEnabled": true,
+                "maximumThroughputUnits": 10,
+                "kafkaEnabled": true
+            }
+        },
+        {
+            "type": "Microsoft.EventHub/namespaces/eventhubs",
+            "apiVersion": "2021-11-01",
+            "name": "[concat(variables('eventHubNamespaceName'), '/', variables('eventHubName'))]",
+            "location": "[parameters('location')]",
+            "dependsOn": [
+                "[resourceId('Microsoft.EventHub/namespaces', variables('eventHubNamespaceName'))]"
+            ],
+            "properties": {
+                "messageRetentionInDays": 7,
+                "partitionCount": 4,
+                "status": "Active"
+            }
+        },
+        {
+            "type": "Microsoft.EventHub/namespaces/eventhubs/consumergroups",
+            "apiVersion": "2021-11-01",
+            "name": "[concat(variables('eventHubNamespaceName'), '/', variables('eventHubName'), '/adx-consumer')]",
+            "dependsOn": [
+                "[resourceId('Microsoft.EventHub/namespaces/eventhubs', variables('eventHubNamespaceName'), variables('eventHubName'))]"
+            ],
+            "properties": {}
+        },
+        {
+            "type": "Microsoft.EventHub/namespaces/AuthorizationRules",
+            "apiVersion": "2021-11-01",
+            "name": "[concat(variables('eventHubNamespaceName'), '/EventProducerAccess')]",
+            "dependsOn": [
+                "[resourceId('Microsoft.EventHub/namespaces', variables('eventHubNamespaceName'))]"
+            ],
+            "properties": {
+                "rights": [
+                    "Send",
+                    "Listen"
+                ]
+            }
+        },
+        {
+            "type": "Microsoft.Kusto/clusters",
+            "apiVersion": "2023-05-02",
+            "name": "[variables('kustoClusterName')]",
+            "location": "[parameters('location')]",
+            "sku": {
+                "name": "Dev(No SLA)_Standard_D11_v2",
+                "tier": "Basic",
+                "capacity": 1
+            },
+            "identity": {
+                "type": "SystemAssigned"
+            },
+            "properties": {
+                "enableStreamingIngest": true,
+                "enablePurge": true,
+                "enableDiskEncryption": false,
+                "enableDoubleEncryption": false,
+                "publicNetworkAccess": "Enabled",
+                "allowedIpRangeList": [],
+                "engineType": "V3"
+            }
+        },
+        {
+            "type": "Microsoft.Kusto/clusters/databases",
+            "apiVersion": "2023-05-02",
+            "name": "[concat(variables('kustoClusterName'), '/', variables('kustoDatabaseName'))]",
+            "location": "[parameters('location')]",
+            "dependsOn": [
+                "[resourceId('Microsoft.Kusto/clusters', variables('kustoClusterName'))]"
+            ],
+            "kind": "ReadWrite",
+            "properties": {
+                "softDeletePeriod": "P365D",
+                "hotCachePeriod": "P31D"
+            }
+        }
+    ],
+    "outputs": {
+        "eventHubNamespace": {
+            "type": "string",
+            "value": "[variables('eventHubNamespaceName')]"
+        },
+        "eventHubName": {
+            "type": "string", 
+            "value": "[variables('eventHubName')]"
+        },
+        "kustoClusterName": {
+            "type": "string",
+            "value": "[variables('kustoClusterName')]"
+        },
+        "kustoClusterUri": {
+            "type": "string",
+            "value": "[concat('https://', variables('kustoClusterName'), '.', parameters('location'), '.kusto.windows.net')]"
+        },
+        "kustoDatabaseName": {
+            "type": "string",
+            "value": "[variables('kustoDatabaseName')]"
+        },
+        "eventHubConnectionString": {
+            "type": "string",
+            "value": "[listKeys(resourceId('Microsoft.EventHub/namespaces/AuthorizationRules', variables('eventHubNamespaceName'), 'EventProducerAccess'), '2021-11-01').primaryConnectionString]"
+        }
+    }
+}

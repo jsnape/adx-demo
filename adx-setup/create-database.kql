@@ -1,0 +1,82 @@
+// Create database and tables for e-commerce analytics
+// Run these commands in the ADX Web Interface after infrastructure deployment
+
+// 1. Create the Orders table
+.create table Orders (
+    OrderId: string,
+    CustomerId: string,
+    CustomerSegment: string,
+    EventType: string,
+    Timestamp: datetime,
+    TotalAmount: real,
+    Currency: string,
+    PaymentMethod: string,
+    ShippingCountry: string,
+    ShippingState: string,
+    ShippingCity: string,
+    Source: string,
+    Items: dynamic,
+    Status: string
+)
+
+// 2. Create the UserActivity table
+.create table UserActivity (
+    EventType: string,
+    Timestamp: datetime,
+    SessionId: string,
+    CustomerId: string,
+    ProductId: string,
+    Category: string,
+    Price: real,
+    ViewDurationSeconds: int,
+    Source: string,
+    Referrer: string,
+    SearchQuery: string,
+    CartValue: real
+)
+
+// 3. Create the PaymentEvents table
+.create table PaymentEvents (
+    EventType: string,
+    Timestamp: datetime,
+    OrderId: string,
+    CustomerId: string,
+    PaymentMethod: string,
+    Amount: real,
+    Currency: string,
+    Status: string,
+    ProcessingTimeMs: int,
+    FailureReason: string,
+    TransactionId: string
+)
+
+// 4. Verify tables were created
+.show tables
+
+// 5. Set retention and cache policies
+.alter table Orders policy retention ```{"SoftDeletePeriod": "90.00:00:00", "Recoverability": "Disabled"}```
+
+.alter table UserActivity policy retention ```{"SoftDeletePeriod": "90.00:00:00", "Recoverability": "Disabled"}```
+
+.alter table PaymentEvents policy retention ```{"SoftDeletePeriod": "90.00:00:00", "Recoverability": "Disabled"}```
+
+// 6. Set cache policies for better performance
+.alter table Orders policy caching hot = 7d
+
+.alter table UserActivity policy caching hot = 7d
+
+.alter table PaymentEvents policy caching hot = 7d
+
+// 7. Create materialized views for common aggregations (optional)
+.create materialized-view HourlyOrderStats on table Orders {
+    Orders
+    | summarize
+        OrderCount = count(),
+        TotalRevenue = sum(TotalAmount),
+        AvgOrderValue = avg(TotalAmount),
+        UniqueCustomers = dcount(CustomerId)
+        by bin(Timestamp, 1h), ShippingCountry
+}
+
+// 8. Show database schema
+.show database EcommerceAnalytics schema
