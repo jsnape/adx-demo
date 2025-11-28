@@ -89,3 +89,5 @@ PublishScripts/
 *.nuget.props
 *.nuget.targets
 
+
+.fake

@@ -50,9 +50,10 @@ Run the KQL scripts to set up the database schema:
 cd ..\adx-setup
 
 # Scripts to run in order:
-# 1. create-database.kql     - Creates database and tables
-# 2. setup-ingestion.kql     - Configures streaming ingestion
-# 3. data-mappings.kql       - Sets up data mappings
+# 01-cleanup-database.kql
+# 02-create-tables           - Creates database and tables
+# 03-create-mappings         - Configures import mappings
+# 04-create-connections.ps1  - Configures Event hub connections
 ```
 
 ## Step 4: Build Event Producer Application
@@ -69,7 +70,7 @@ Update the connection strings in the EventProducer configuration:
 
 1. Get Event Hub connection string from Azure portal
 2. Get ADX cluster URI from Azure portal
-3. Update `appsettings.json` with the values
+3. Update `appsettings.Development.json` with the values
 
 ## Step 6: Run the Demo
 
