@@ -55,7 +55,7 @@
     TransactionId: string
 )
 
-// Set retention policies (keep data for 30 days)
+// Set retention policies (keep data for 90 days)
 .alter table Orders policy retention ```{"SoftDeletePeriod": "90.00:00:00", "Recoverability": "Disabled"}```
 
 .alter table UserActivity policy retention ```{"SoftDeletePeriod": "90.00:00:00", "Recoverability": "Disabled"}```

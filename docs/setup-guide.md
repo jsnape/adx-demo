@@ -51,8 +51,8 @@ cd ..\adx-setup
 
 # Scripts to run in order:
 # 01-cleanup-database.kql
-# 02-create-tables           - Creates database and tables
-# 03-create-mappings         - Configures import mappings
+# 02-create-tables.kql       - Creates database and tables
+# 03-create-mappings.kq      - Configures import mappings
 # 04-create-connections.ps1  - Configures Event hub connections
 ```
 

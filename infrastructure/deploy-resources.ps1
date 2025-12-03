@@ -2,10 +2,10 @@
 param(
     [Parameter(Mandatory = $false)]
     [string]$ResourceGroupName = "rg-adx-demo",
-    
+
     [Parameter(Mandatory = $false)]
     [string]$Location = "uksouth",
-    
+
     [Parameter(Mandatory = $false)]
     [string]$ProjectName = "adxdemo"
 )
@@ -31,7 +31,7 @@ $requiredProviders = @("Microsoft.EventHub", "Microsoft.Kusto")
 foreach ($provider in $requiredProviders) {
     Write-Host "Checking registration status for $provider..." -ForegroundColor Gray
     $registrationState = az provider show --namespace $provider --query "registrationState" -o tsv 2>$null
-    
+
     if ($registrationState -ne "Registered") {
         Write-Host "Registering $provider..." -ForegroundColor Yellow
         az provider register --namespace $provider
@@ -39,7 +39,7 @@ foreach ($provider in $requiredProviders) {
             Write-Host "❌ Failed to register $provider" -ForegroundColor Red
             exit 1
         }
-        
+
         # Wait for registration to complete
         Write-Host "Waiting for $provider registration to complete..." -ForegroundColor Gray
         do {
@@ -47,7 +47,7 @@ foreach ($provider in $requiredProviders) {
             $registrationState = az provider show --namespace $provider --query "registrationState" -o tsv 2>$null
             Write-Host "Registration state: $registrationState" -ForegroundColor Gray
         } while ($registrationState -eq "Registering")
-        
+
         if ($registrationState -eq "Registered") {
             Write-Host "✓ $provider registered successfully" -ForegroundColor Green
         } else {
@@ -115,7 +115,7 @@ Write-Host "ADX Web UI: $kustoClusterUri"
 # Save configuration for Event Producer
 Write-Host "`n💾 Saving configuration..." -ForegroundColor Yellow
 $configPath = Join-Path (Split-Path $PSScriptRoot -Parent) "src\EventProducer"
-$configFile = Join-Path $configPath "appsettings.json"
+$configFile = Join-Path $configPath "appsettings.Development.json"
 
 # Create the EventProducer directory if it doesn't exist
 if (!(Test-Path $configPath)) {
@@ -130,11 +130,6 @@ $config = @{
     "Kusto" = @{
         "ClusterUri" = $kustoClusterUri
         "DatabaseName" = $kustoDatabase
-    }
-    "EventGeneration" = @{
-        "EventsPerSecond" = 10
-        "BatchSize" = 100
-        "RunDurationMinutes" = 60
     }
 } | ConvertTo-Json -Depth 3
 
